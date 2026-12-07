@@ -1,0 +1,15 @@
+{
+    "deepgramApiKey": "",
+    "deepgramModel": "0",
+    "deepgramLanguage": "0",
+    "linePause": 0.8,
+    "maxLineChars": 70,
+    "autoSaveTranscription": true,
+    "showInSpLyrics": true,
+    "verboseLogging": false,
+    "deepseekApiKey": "",
+    "deepseekModel": "0",
+    "deepseekCheck": true,
+    "neuralAlignUrl": "http://127.0.0.1:8765",
+    "autoNeuralSl": false
+}

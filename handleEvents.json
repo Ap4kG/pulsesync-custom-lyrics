@@ -1,0 +1,208 @@
+{
+    "sections": [
+        {
+            "title": "Deepgram",
+            "items": [
+                {
+                    "id": "deepgramApiKey",
+                    "name": "API-ключ Deepgram",
+                    "description": "Ключ из кабинета Deepgram (console.deepgram.com). Нужен для автоматического распознавания текста по аудио. При распознавании аудио текущего трека отправляется в Deepgram. Ключ хранится в настройках аддона и отправляется только на api.deepgram.com.",
+                    "type": "text",
+                    "value": "",
+                    "defaultValue": ""
+                },
+                {
+                    "id": "deepgramModel",
+                    "name": "Модель распознавания",
+                    "description": "Nova 3 точнее на музыке и смешанной речи, Nova 2 дешевле и быстрее.",
+                    "type": "selector",
+                    "value": "0",
+                    "defaultValue": "0",
+                    "options": [
+                        {
+                            "id": "nova-3",
+                            "key": "nova-3",
+                            "name": "Nova 3 (рекомендуется)"
+                        },
+                        {
+                            "id": "nova-2",
+                            "key": "nova-2",
+                            "name": "Nova 2"
+                        }
+                    ]
+                },
+                {
+                    "id": "deepgramLanguage",
+                    "name": "Язык песни",
+                    "description": "Для песен на нескольких языках выбирайте «Мультиязычный» (работает на Nova 3).",
+                    "type": "selector",
+                    "value": "0",
+                    "defaultValue": "0",
+                    "options": [
+                        {
+                            "id": "ru",
+                            "key": "ru",
+                            "name": "Русский"
+                        },
+                        {
+                            "id": "en",
+                            "key": "en",
+                            "name": "Английский"
+                        },
+                        {
+                            "id": "multi",
+                            "key": "multi",
+                            "name": "Мультиязычный"
+                        },
+                        {
+                            "id": "uk",
+                            "key": "uk",
+                            "name": "Украинский"
+                        },
+                        {
+                            "id": "kk",
+                            "key": "kk",
+                            "name": "Казахский"
+                        },
+                        {
+                            "id": "uz",
+                            "key": "uz",
+                            "name": "Узбекский"
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "title": "DeepSeek",
+            "items": [
+                {
+                    "id": "deepseekApiKey",
+                    "name": "API-ключ DeepSeek",
+                    "description": "Ключ с platform.deepseek.com. Нужен для проверки текста: исправление ошибок распознавания, пунктуация и заглавные буквы. На api.deepseek.com отправляется только текст, не аудио. Ключ хранится в настройках аддона и в логи не пишется.",
+                    "type": "text",
+                    "value": "",
+                    "defaultValue": ""
+                },
+                {
+                    "id": "deepseekModel",
+                    "name": "Модель DeepSeek",
+                    "description": "DeepSeek V3 быстрее и дешевле. R1 точнее, но думает заметно дольше.",
+                    "type": "selector",
+                    "value": "0",
+                    "defaultValue": "0",
+                    "options": [
+                        {
+                            "id": "deepseek-chat",
+                            "key": "deepseek-chat",
+                            "name": "DeepSeek V3 (рекомендуется)"
+                        },
+                        {
+                            "id": "deepseek-reasoner",
+                            "key": "deepseek-reasoner",
+                            "name": "DeepSeek R1"
+                        }
+                    ]
+                },
+                {
+                    "id": "deepseekCheck",
+                    "name": "Проверять текст через DeepSeek",
+                    "description": "После распознавания Deepgram текст уходит в DeepSeek на исправление. Если ключа нет или DeepSeek не ответил, остаётся вариант Deepgram.",
+                    "type": "button",
+                    "value": true,
+                    "defaultValue": true
+                }
+            ]
+        },
+        {
+            "title": "Разбивка на строки",
+            "items": [
+                {
+                    "id": "linePause",
+                    "name": "Пауза между строками (сек)",
+                    "description": "Если между словами пауза больше этого значения, начинается новая строка. 0.8 сек подходит большинству песен.",
+                    "type": "slider",
+                    "min": 0.3,
+                    "max": 2,
+                    "step": 0.1,
+                    "value": 0.8,
+                    "defaultValue": 0.8
+                },
+                {
+                    "id": "maxLineChars",
+                    "name": "Максимальная длина строки (символов)",
+                    "description": "Длинная строка будет разбита на несколько, даже если паузы нет.",
+                    "type": "slider",
+                    "min": 30,
+                    "max": 100,
+                    "step": 5,
+                    "value": 70,
+                    "defaultValue": 70
+                },
+                {
+                    "id": "autoSaveTranscription",
+                    "name": "Сохранять распознанный текст сразу",
+                    "description": "Если выключено, результат Deepgram попадёт в редактор и его нужно будет сохранить вручную.",
+                    "type": "button",
+                    "value": true,
+                    "defaultValue": true
+                }
+            ]
+        },
+        {
+            "title": "Нейро-SL (letter-aligner)",
+            "items": [
+                {
+                    "id": "neuralAlignUrl",
+                    "name": "Адрес нейро-сервера",
+                    "description": "Локальный сервер letter-aligner, который расставляет тайминги по буквам. Запуск: letter-aligner serve --port 8765 в папке D:\\letter-aligner. Аудио и текст никуда не уходят, всё считается на этом компьютере.",
+                    "type": "text",
+                    "value": "http://127.0.0.1:8765",
+                    "defaultValue": "http://127.0.0.1:8765"
+                },
+                {
+                    "id": "autoNeuralSl",
+                    "name": "Авто-SL: размечать новые треки автоматически",
+                    "description": "Если у трека ещё нет буквенной разметки, аддон возьмёт сохранённый текст, затем текст из кэша SP Lyrics (Line/Static), затем LRCLIB и расставит тайминги по аудио через нейро-сервер. Ничего не открывает, результат кладётся в кэш SP Lyrics. Настоящую буквенную разметку SP Lyrics не перезаписывает. Требует запущенный letter-aligner serve. Этот же переключатель есть в окне «Свои тексты» — в шапке и в редакторе.",
+                    "type": "button",
+                    "value": false,
+                    "defaultValue": false
+                }
+            ]
+        },
+        {
+            "title": "Поиск текста",
+            "items": [
+                {
+                    "id": "azlyricsAuto",
+                    "name": "Искать на AZLyrics автоматически",
+                    "description": "Если на LRCLIB текста нет, пробовать AZLyrics. Сайт может блокировать частые запросы, поэтому по умолчанию выключено. Кнопка «Найти на AZLyrics» работает всегда.",
+                    "type": "button",
+                    "value": false,
+                    "defaultValue": false
+                }
+            ]
+        },
+        {
+            "title": "Интеграция",
+            "items": [
+                {
+                    "id": "showInSpLyrics",
+                    "name": "Показывать свои тексты в SP Lyrics",
+                    "description": "Аддон подкладывает текст в кэш SP Lyrics, и кнопка текста открывает его в привычном оформлении. Если SP Lyrics не установлен, ничего не происходит.",
+                    "type": "button",
+                    "value": true,
+                    "defaultValue": true
+                },
+                {
+                    "id": "verboseLogging",
+                    "name": "Подробные логи в консоли",
+                    "description": "Писать в DevTools больше служебной информации. Ключ Deepgram в логи не попадает.",
+                    "type": "button",
+                    "value": false,
+                    "defaultValue": false
+                }
+            ]
+        }
+    ]
+}

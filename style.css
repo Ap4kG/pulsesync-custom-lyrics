@@ -1,0 +1,91 @@
+/* Глобальные стили только для кнопки в плеере; весь интерфейс — в shadow DOM. */
+.pcl-bar-btn {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+    flex: 0 0 auto;
+    -webkit-app-region: no-drag;
+}
+
+.pcl-bar-btn:hover {
+    background: rgba(255, 255, 255, 0.08);
+}
+
+.pcl-bar-btn:focus-visible {
+    outline: 2px solid #c9a86a;
+    outline-offset: 2px;
+}
+
+.pcl-bar-btn svg {
+    width: 16px;
+    height: 16px;
+    display: block;
+    pointer-events: none;
+}
+
+.pcl-bar-btn[data-pcl-has="1"]::after {
+    content: "";
+    position: absolute;
+    top: 5px;
+    right: 5px;
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: #c9a86a;
+    pointer-events: none;
+}
+
+button[data-pulsesync-addon-player-button].pcl-has-custom {
+    position: relative;
+}
+
+button[data-pulsesync-addon-player-button].pcl-has-custom::after {
+    content: "";
+    position: absolute;
+    top: 3px;
+    right: 3px;
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: #c9a86a;
+    pointer-events: none;
+}
+
+.pcl-floating-btn {
+    position: fixed;
+    right: 18px;
+    bottom: 92px;
+    z-index: 2147481000;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 30px;
+    padding: 0 12px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 999px;
+    background: rgba(20, 20, 22, 0.9);
+    color: #f2efe9;
+    font: 500 12px/1 system-ui, -apple-system, "Segoe UI", sans-serif;
+    cursor: pointer;
+}
+
+.pcl-floating-btn:hover {
+    border-color: rgba(201, 168, 106, 0.7);
+}
+
+.pcl-floating-btn[data-pcl-has="1"]::after {
+    content: "";
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: #c9a86a;
+}
