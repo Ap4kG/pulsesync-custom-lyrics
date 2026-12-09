@@ -87,7 +87,8 @@
             deepseekCheck: true,
             azlyricsAuto: false,
             neuralAlignUrl: 'http://127.0.0.1:8765',
-            autoNeuralSl: false
+            autoNeuralSl: false,
+            parenBackingBeta: false
         };
     }
 
@@ -1020,7 +1021,8 @@
             deepseekCheck: boolValue(unwrap(raw.deepseekCheck, true), true),
             azlyricsAuto: boolValue(unwrap(raw.azlyricsAuto, false), false),
             neuralAlignUrl: normalizeNeuralUrl(unwrap(raw.neuralAlignUrl, 'http://127.0.0.1:8765')),
-            autoNeuralSl: rawAutoSl
+            autoNeuralSl: rawAutoSl,
+            parenBackingBeta: boolValue(unwrap(raw.parenBackingBeta, false), false)
         };
         var autoSlNow = autoSlEffective();
         if (autoSlOnLast === false && autoSlNow) autoNeuralTried = {};
@@ -1031,6 +1033,10 @@
     function autoSlEffective() {
         if (store.ui && typeof store.ui.autoNeuralSl === 'boolean') return store.ui.autoNeuralSl;
         return Boolean(ownSettings.autoNeuralSl);
+    }
+
+    function parenBackingEnabled() {
+        return Boolean(ownSettings && ownSettings.parenBackingBeta);
     }
 
     function readSpSettings() {
@@ -1175,12 +1181,15 @@
         return letterLines.map(function (line) {
             if (!line || !line.length) return [];
             return line.map(function (l) {
-                return {
+                var out = {
                     text: String(l.text || ''),
                     start: Number(l.start) || 0,
                     end: Number(l.end) || 0,
                     part: l.part === true
                 };
+                if (l.bg) out.bg = Number(l.bg) || 0;
+                if (l.bgParen) out.bgParen = true;
+                return out;
             });
         });
     }
@@ -1196,29 +1205,69 @@
         return true;
     }
 
+    function letterSyllables(letters) {
+        var items = [];
+        for (var j = 0; j < letters.length; j++) {
+            var l = letters[j];
+            var text = String((l && l.text) || '');
+            if (!text) continue;
+            var start = Math.max(0, Number(l.start) || 0);
+            var end = Math.max(start + 0.02, Number(l.end) || 0);
+            items.push({
+                Text: text,
+                StartTime: Math.round(start * 1000) / 1000,
+                EndTime: Math.round(end * 1000) / 1000,
+                IsPartOfWord: false
+            });
+        }
+        for (var k = 0; k < items.length; k++) {
+            if (/\s/.test(items[k].Text)) continue;
+            var nextText = k + 1 < items.length ? items[k + 1].Text : '';
+            items[k].IsPartOfWord = nextText !== '' && !/\s/.test(nextText);
+        }
+        return items;
+    }
+
     function spLyricsFromLetterLines(parsed, letterLines) {
         var content = [];
+        var pendingBg = [];
+        var minStart = null;
+        var useParenBg = parenBackingEnabled();
         for (var i = 0; i < parsed.lines.length; i++) {
             var letters = letterLines[i] || [];
-            var syllables = [];
+            var leadLetters = [];
+            var bgGroups = {};
+            var bgOrder = [];
             for (var j = 0; j < letters.length; j++) {
                 var l = letters[j];
-                var text = String(l.text || '');
-                if (!text) continue;
-                var start = Math.max(0, Number(l.start) || 0);
-                var end = Math.max(start + 0.02, Number(l.end) || 0);
-                syllables.push({
-                    Text: text,
-                    StartTime: Math.round(start * 1000) / 1000,
-                    EndTime: Math.round(end * 1000) / 1000,
-                    IsPartOfWord: l.part === true
-                });
+                if (useParenBg && l && l.bg) {
+                    var gid = Number(l.bg) || 0;
+                    if (!bgGroups[gid]) { bgGroups[gid] = []; bgOrder.push(gid); }
+                    if (!l.bgParen) bgGroups[gid].push(l);
+                } else {
+                    leadLetters.push(l);
+                }
             }
-            if (!syllables.length) continue;
+            var backgrounds = [];
+            for (var b = 0; b < bgOrder.length; b++) {
+                var bgSyllables = letterSyllables(bgGroups[bgOrder[b]]);
+                if (!bgSyllables.length) continue;
+                backgrounds.push({
+                    StartTime: bgSyllables[0].StartTime,
+                    EndTime: bgSyllables[bgSyllables.length - 1].EndTime,
+                    Syllables: bgSyllables
+                });
+                if (minStart === null || bgSyllables[0].StartTime < minStart) minStart = bgSyllables[0].StartTime;
+            }
+            var syllables = letterSyllables(leadLetters);
+            if (!syllables.length) {
+                if (backgrounds.length) pendingBg = pendingBg.concat(backgrounds);
+                continue;
+            }
             var lineStart = Math.min(Number(parsed.lines[i].time) || 0, syllables[0].StartTime);
             var lastEnd = syllables[syllables.length - 1].EndTime;
             var lineEnd = Math.max(Number(parsed.lines[i].endTime) || 0, lastEnd, lineStart + 0.3);
-            content.push({
+            var vocal = {
                 Type: 'Vocal',
                 OppositeAligned: false,
                 Lead: {
@@ -1226,13 +1275,23 @@
                     EndTime: Math.round(lineEnd * 1000) / 1000,
                     Syllables: syllables
                 }
-            });
+            };
+            var allBg = backgrounds.concat(pendingBg);
+            pendingBg = [];
+            if (allBg.length) vocal.Background = allBg;
+            content.push(vocal);
+            if (minStart === null || vocal.Lead.StartTime < minStart) minStart = vocal.Lead.StartTime;
+        }
+        if (pendingBg.length && content.length) {
+            var lastVocal = content[content.length - 1];
+            lastVocal.Background = (lastVocal.Background || []).concat(pendingBg);
         }
         if (!content.length) return null;
+        if (minStart === null) minStart = content[0].Lead.StartTime;
         return {
             Type: 'Syllable',
             source: 'custom',
-            StartTime: Math.round(Math.min.apply(null, content.map(function (c) { return c.Lead.StartTime; })) * 1000) / 1000,
+            StartTime: Math.round(minStart * 1000) / 1000,
             Content: content,
             _pcl: 1
         };
@@ -3978,36 +4037,206 @@
             });
     }
 
-    function neuralTimings(parsed, result) {
+    var BG_MARKER_WORDS = {
+        'куплет': 1, 'припев': 1, 'бридж': 1, 'переход': 1, 'проигрыш': 1,
+        'интро': 1, 'аутро': 1, 'соло': 1, 'кода': 1, 'вступление': 1,
+        'chorus': 1, 'verse': 1, 'bridge': 1, 'hook': 1, 'intro': 1,
+        'outro': 1, 'solo': 1, 'drop': 1, 'instrumental': 1, 'refrain': 1,
+        'feat': 1, 'ft': 1, 'prod': 1
+    };
+
+    // Содержимое скобок — бек-вокал, если это не пометка вроде "(x2)",
+    // "(куплет 2)" или "(feat. ...)".
+    function backingGroupIsText(inner) {
+        var s = String(inner || '').trim();
+        if (!s) return false;
+        if (!/\p{L}/u.test(s)) return false;
+        var lower = s.toLowerCase();
+        if (/^[xх]\s*\d+$/.test(lower) || /^\d+\s*[xх]$/.test(lower)) return false;
+        if (/^\d+\s*раз(?:а)?$/.test(lower)) return false;
+        var first = lower.split(/\s+/)[0].replace(/[.,:;!?…]+$/, '');
+        return !BG_MARKER_WORDS[first];
+    }
+
+    function splitBackingLine(text) {
+        var src = String(text || '');
+        var stack = [];
+        var groups = [];
+        for (var i = 0; i < src.length; i++) {
+            var ch = src.charAt(i);
+            if (ch === '(') stack.push(i);
+            else if (ch === ')' && stack.length) {
+                var open = stack.pop();
+                if (!stack.length) {
+                    var inner = src.slice(open + 1, i);
+                    if (backingGroupIsText(inner)) groups.push({ open: open, close: i, inner: inner });
+                }
+            }
+        }
+        if (!groups.length) return null;
+        var removed = {};
+        for (var g = 0; g < groups.length; g++) {
+            for (var k = groups[g].open; k <= groups[g].close; k++) removed[k] = true;
+        }
+        var leadIdx = [];
+        for (var c = 0; c < src.length; c++) if (!removed[c]) leadIdx.push(c);
+        var leadFrom = 0;
+        var leadTo = leadIdx.length;
+        while (leadFrom < leadTo && /\s/.test(src.charAt(leadIdx[leadFrom]))) leadFrom++;
+        while (leadTo > leadFrom && /\s/.test(src.charAt(leadIdx[leadTo - 1]))) leadTo--;
+        leadIdx = leadIdx.slice(leadFrom, leadTo);
+        var bgs = [];
+        for (var b = 0; b < groups.length; b++) {
+            var gr = groups[b];
+            var idx = [];
+            for (var q = gr.open + 1; q < gr.close; q++) idx.push(q);
+            var from = 0;
+            var to = idx.length;
+            while (from < to && /\s/.test(src.charAt(idx[from]))) from++;
+            while (to > from && /\s/.test(src.charAt(idx[to - 1]))) to--;
+            if (from >= to) continue;
+            idx = idx.slice(from, to);
+            var bgText = '';
+            for (var t = 0; t < idx.length; t++) bgText += src.charAt(idx[t]);
+            bgs.push({ open: gr.open, close: gr.close, idx: idx, text: bgText });
+        }
+        var leadText = '';
+        for (var lt = 0; lt < leadIdx.length; lt++) leadText += src.charAt(leadIdx[lt]);
+        return { lead: leadIdx.length ? { idx: leadIdx, text: leadText } : null, bgs: bgs };
+    }
+
+    // Раскладывает строки на обычные и бек-строки. Если у строк есть окна,
+    // бек выравнивается как обычная строка в окне своей строки — так точнее,
+    // чем широкое окно [BG] вокруг соседних строк. Без окон — через [BG].
+    function neuralBackingPlan(parsed, windows) {
+        if (!parsed || !parsed.lines || !parsed.lines.length) return null;
+        if (!parenBackingEnabled()) return null;
+        var splits = [];
+        var anyBg = false;
+        var anyLead = false;
+        for (var i = 0; i < parsed.lines.length; i++) {
+            var split = splitBackingLine(parsed.lines[i].text);
+            splits.push(split);
+            if (split) {
+                anyBg = true;
+                if (split.lead) anyLead = true;
+            } else {
+                anyLead = true;
+            }
+        }
+        if (!anyBg || !anyLead) return null;
+        var hasWindows = Boolean(windows && windows.length === parsed.lines.length);
+        var reqTexts = [];
+        var outWindows = [];
+        var plans = [];
+        for (var i2 = 0; i2 < parsed.lines.length; i2++) {
+            var sp = splits[i2];
+            var fullText = String(parsed.lines[i2].text || '');
+            if (!sp) {
+                var fullIdx = [];
+                for (var z = 0; z < fullText.length; z++) fullIdx.push(z);
+                var req = reqTexts.length;
+                reqTexts.push(fullText);
+                if (hasWindows) outWindows.push(windows[i2]);
+                plans.push({ leadReq: req, leadText: fullText, leadIdx: fullIdx, bgs: [] });
+                continue;
+            }
+            var leadReq = null;
+            if (sp.lead) {
+                leadReq = reqTexts.length;
+                reqTexts.push(sp.lead.text);
+                if (hasWindows) outWindows.push(windows[i2]);
+            }
+            var bgPlans = [];
+            for (var g2 = 0; g2 < sp.bgs.length; g2++) {
+                var bg = sp.bgs[g2];
+                bgPlans.push({ req: reqTexts.length, text: bg.text, idx: bg.idx, open: bg.open, close: bg.close });
+                reqTexts.push(hasWindows ? bg.text : '[BG] ' + bg.text);
+                if (hasWindows) outWindows.push(windows[i2]);
+            }
+            plans.push({
+                leadReq: leadReq,
+                leadText: sp.lead ? sp.lead.text : '',
+                leadIdx: sp.lead ? sp.lead.idx : [],
+                bgs: bgPlans
+            });
+        }
+        return {
+            text: reqTexts.join('\n'),
+            windows: hasWindows && outWindows.length ? outWindows : null,
+            reqTexts: reqTexts,
+            lines: plans
+        };
+    }
+
+    function extractSpans(text, serverLine) {
+        var times = (serverLine && serverLine.times) || [];
+        var offset = 0;
+        var serverText = String((serverLine && serverLine.text) || '');
+        if (serverText && serverText !== text) {
+            var at = text.indexOf(serverText);
+            if (at >= 0) offset = at;
+        }
+        var spans = [];
+        var real = [];
+        for (var j = 0; j < text.length; j++) {
+            var span = times[j - offset];
+            if (span && span.length >= 2 && isFinite(span[0]) && isFinite(span[1])) {
+                var st = Math.max(0, Number(span[0]));
+                var en = Math.max(st, Number(span[1]));
+                spans[j] = [st, en];
+                real[j] = true;
+            } else {
+                spans[j] = null;
+                real[j] = false;
+            }
+        }
+        return { spans: spans, real: real };
+    }
+
+    function neuralTimings(parsed, result, plan) {
         var lines = result.lines || [];
-        if (lines.length !== parsed.lines.length) {
-            throw new UserError('Сервер вернул ' + lines.length + ' строк вместо ' + parsed.lines.length + '. Проверьте текст и попробуйте снова.');
+        var expected = plan ? plan.reqTexts.length : parsed.lines.length;
+        if (lines.length !== expected) {
+            throw new UserError('Сервер вернул ' + lines.length + ' строк вместо ' + expected + '. Проверьте текст и попробуйте снова.');
         }
         var wordLines = [];
         var letterLines = [];
         var hasRealLines = [];
         for (var i = 0; i < parsed.lines.length; i++) {
             var text = String(parsed.lines[i].text || '');
-            var serverLine = lines[i] || {};
-            var times = serverLine.times || [];
-            var offset = 0;
-            var serverText = String(serverLine.text || '');
-            if (serverText && serverText !== text) {
-                var at = text.indexOf(serverText);
-                if (at >= 0) offset = at;
-            }
-            var spans = [];
-            var real = [];
-            for (var j = 0; j < text.length; j++) {
-                var span = times[j - offset];
-                if (span && span.length >= 2 && isFinite(span[0]) && isFinite(span[1])) {
-                    var st = Math.max(0, Number(span[0]));
-                    var en = Math.max(st, Number(span[1]));
-                    spans[j] = [st, en];
-                    real[j] = true;
-                } else {
-                    spans[j] = null;
-                    real[j] = false;
+            var planLine = plan ? plan.lines[i] : null;
+            var serverLine;
+            var spans;
+            var real;
+            if (!planLine) {
+                serverLine = lines[i] || {};
+                var direct = extractSpans(text, serverLine);
+                spans = direct.spans;
+                real = direct.real;
+            } else {
+                spans = [];
+                real = [];
+                for (var q0 = 0; q0 < text.length; q0++) { spans[q0] = null; real[q0] = false; }
+                serverLine = planLine.leadReq !== null ? (lines[planLine.leadReq] || {}) : {};
+                if (planLine.leadReq !== null) {
+                    var leadSpans = extractSpans(planLine.leadText, serverLine);
+                    for (var lp = 0; lp < planLine.leadIdx.length; lp++) {
+                        var li = planLine.leadIdx[lp];
+                        spans[li] = leadSpans.spans[lp];
+                        real[li] = leadSpans.real[lp];
+                    }
+                }
+                for (var bp = 0; bp < planLine.bgs.length; bp++) {
+                    var bg = planLine.bgs[bp];
+                    var bgServer = lines[bg.req] || {};
+                    if (!serverLine || !serverLine.times) serverLine = bgServer;
+                    var bgSpans = extractSpans(bg.text, bgServer);
+                    for (var bq = 0; bq < bg.idx.length; bq++) {
+                        var bi = bg.idx[bq];
+                        spans[bi] = bgSpans.spans[bq];
+                        real[bi] = bgSpans.real[bq];
+                    }
                 }
             }
             for (var j2 = 0; j2 < text.length; j2++) {
@@ -4094,6 +4323,16 @@
                     part: part
                 });
             }
+            if (planLine) {
+                for (var bm = 0; bm < planLine.bgs.length; bm++) {
+                    var mark = planLine.bgs[bm];
+                    for (var mk = mark.open; mk <= mark.close; mk++) {
+                        if (!letters[mk]) continue;
+                        letters[mk].bg = bm + 1;
+                        if (mk === mark.open || mk === mark.close) letters[mk].bgParen = true;
+                    }
+                }
+            }
             var t0 = serverLine.t0 === null || serverLine.t0 === undefined ? NaN : Number(serverLine.t0);
             var t1 = serverLine.t1 === null || serverLine.t1 === undefined ? NaN : Number(serverLine.t1);
             var lineStart = isFinite(t0) ? Math.max(0, t0) : (vocalStart === null ? 0 : vocalStart);
@@ -4170,10 +4409,14 @@
     }
 
     function applyNeuralTimings(track, id, parsed, result, options) {
-        var timings = neuralTimings(parsed, result);
         var opts = options || {};
+        var timings = neuralTimings(parsed, result, opts.plan);
+        var lrcPrev = -1;
         var lrc = parsed.lines.map(function (line, index) {
-            return '[' + fmtLrcTime(timings.wordLines[index].time) + ']' + line.text;
+            var lineTime = Number(timings.wordLines[index].time) || 0;
+            if (lineTime < lrcPrev) lineTime = lrcPrev;
+            lrcPrev = lineTime;
+            return '[' + fmtLrcTime(lineTime) + ']' + line.text;
         }).join('\n') + '\n';
         var normalized = normalizeLrcText(lrc);
         if (!opts.quiet && overlay && mode === 'edit') {
@@ -4215,7 +4458,9 @@
             showToast('Нет трека для выравнивания.');
             return;
         }
-        var plainText = parsed.lines.map(function (line) { return line.text; }).join('\n');
+        var windows = windowsFromParsed(parsed);
+        var plan = neuralBackingPlan(parsed, windows);
+        var plainText = plan ? plan.text : parsed.lines.map(function (line) { return line.text; }).join('\n');
         var ctl = new AbortController();
         abortCtl = ctl;
         setBusy(true);
@@ -4229,10 +4474,10 @@
             return obtainNeuralAudio(track, file || null, ctl.signal, setStatus);
         }).then(function (audio) {
             setStatus('Отправляю в нейро-сервер…', 0.45);
-            return neuralAlignRequest(audio.data, audio.mime, plainText, ctl.signal, windowsFromParsed(parsed));
+            return neuralAlignRequest(audio.data, audio.mime, plainText, ctl.signal, plan ? plan.windows : windows);
         }).then(function (result) {
             setStatus('Сопоставляю тайминги…', 0.97);
-            var timings = applyNeuralTimings(track, id, parsed, result);
+            var timings = applyNeuralTimings(track, id, parsed, result, { plan: plan });
             var letters = 0;
             for (var i = 0; i < timings.letterLines.length; i++) letters += timings.letterLines[i].length;
             var confidence = Number(result.confidence);
@@ -4530,8 +4775,9 @@
             setStatus('Авто-SL: готовлю аудио…', 0.15);
             return obtainNeuralAudio(track, null, ctl.signal, setStatus).then(function (audio) {
                 setStatus('Авто-SL: размечаю по аудио…', 0.5);
-                var plain = found.parsed.lines.map(function (line) { return line.text; }).join('\n');
-                return neuralAlignRequest(audio.data, audio.mime, plain, ctl.signal, found.windows).then(function (result) {
+                var plan = neuralBackingPlan(found.parsed, found.windows);
+                var plain = plan ? plan.text : found.parsed.lines.map(function (line) { return line.text; }).join('\n');
+                return neuralAlignRequest(audio.data, audio.mime, plain, ctl.signal, plan ? plan.windows : found.windows).then(function (result) {
                     if (spHasLetterLyrics(id)) {
                         log('авто-SL: SP Lyrics успел найти буквенный SL, не перезаписываю', id);
                         return;
@@ -4542,7 +4788,7 @@
                         notify('Авто-SL: низкая уверенность разметки, пропустил «' + titleOf(track) + '».');
                         return;
                     }
-                    applyNeuralTimings(track, id, found.parsed, result, { forceSave: true, quiet: true });
+                    applyNeuralTimings(track, id, found.parsed, result, { forceSave: true, quiet: true, plan: plan });
                     notify('Свои тексты: SL готов для «' + titleOf(track) + '»');
                     log('авто-SL: готово (' + found.source + ')', id);
                     if (overlayOpen && mode === 'view' && String(currentTrackId) === String(id)) renderView();

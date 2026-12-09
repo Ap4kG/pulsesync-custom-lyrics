@@ -2,7 +2,7 @@
     "id": "custom-lyrics",
     "name": "Свои тексты",
     "description": "Собственные тексты для треков, у которых нет текста: ввод вручную, импорт LRC, распознавание через Deepgram и нейро-тайминги по буквам (SL) на локальном letter-aligner.",
-    "version": "1.5.4",
+    "version": "1.5.6",
     "author": "Ap4k",
     "type": "script",
     "image": "Assets/icon.png",

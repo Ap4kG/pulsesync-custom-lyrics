@@ -11,5 +11,6 @@
     "deepseekModel": "0",
     "deepseekCheck": true,
     "neuralAlignUrl": "http://127.0.0.1:8765",
-    "autoNeuralSl": false
+    "autoNeuralSl": false,
+    "parenBackingBeta": false
 }
