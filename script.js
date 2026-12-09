@@ -7,7 +7,7 @@
 (function () {
     'use strict';
 
-    var VERSION = '1.5.4';
+    var VERSION = '1.0.0';
     var ADDON_ID = 'custom-lyrics';
     var ADDON_NAME = 'Свои тексты';
     var STORE_KEY = 'pulsesync:custom-lyrics:v1';
