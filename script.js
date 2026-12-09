@@ -2268,14 +2268,11 @@
 
     function maybeShowLetterAlignIntro() {
         if (introDismissed()) return;
-        probeNeuralServer(3000).then(function (res) {
-            if (res.state === 'ready' || introDismissed()) return;
-            if (overlayOpen) {
-                introTimer = setTimeout(maybeShowLetterAlignIntro, 4000);
-                return;
-            }
-            openLetterAlignIntro(res.state);
-        });
+        if (overlayOpen) {
+            introTimer = setTimeout(maybeShowLetterAlignIntro, 4000);
+            return;
+        }
+        openLetterAlignIntro();
     }
 
     function scheduleLetterAlignIntro() {
