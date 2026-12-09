@@ -71,6 +71,9 @@
     var autoNeuralServerWarned = false;
     var autoSlOnLast = null;
     var settingsAutoSlLast = null;
+    var intro = null;
+    var introTimer = 0;
+    var introCheckSeq = 0;
 
     function defaults() {
         return {
@@ -931,6 +934,16 @@
             }
             return false;
         }
+    }
+
+    function introDismissed() {
+        return Boolean(store.ui && store.ui.letterAlignIntroDismissed);
+    }
+
+    function setIntroDismissed(value) {
+        store.ui = store.ui && typeof store.ui === 'object' && !Array.isArray(store.ui) ? store.ui : {};
+        store.ui.letterAlignIntroDismissed = Boolean(value);
+        saveStore();
     }
 
     function trimStore() {
@@ -1887,10 +1900,9 @@
             patchSpFooter();
         }, 4000));
         document.addEventListener('fullscreenchange', function () {
-            if (overlay && overlay.host) {
-                var parent = document.fullscreenElement || document.body;
-                if (overlay.host.parentNode !== parent) parent.appendChild(overlay.host);
-            }
+            var parent = document.fullscreenElement || document.body;
+            if (overlay && overlay.host && overlay.host.parentNode !== parent) parent.appendChild(overlay.host);
+            if (intro && intro.host && intro.host.parentNode !== parent) parent.appendChild(intro.host);
         });
     }
 
@@ -2064,6 +2076,213 @@
         '  <div class="toast" data-role="toast" hidden></div>',
         '</section>'
     ].join('\n');
+
+    // ------------------------------------------------------------------
+    // Первый запуск: инструкция по letter-aligner
+    // ------------------------------------------------------------------
+
+    var INTRO_CSS = [
+        ':host{all:initial;position:fixed;inset:0;z-index:2147482100;display:block;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#f2efe9;}',
+        ':host([hidden]){display:none;}',
+        '[hidden]{display:none!important;}',
+        '*,*::before,*::after{box-sizing:border-box;}',
+        '.backdrop{position:absolute;inset:0;background:rgba(7,7,9,.72);}',
+        '.card{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(660px,calc(100vw - 32px));max-height:min(92vh,860px);display:flex;flex-direction:column;background:#141416;border:1px solid rgba(255,255,255,.1);border-radius:14px;overflow:hidden;outline:none;box-shadow:0 30px 90px rgba(0,0,0,.5);}',
+        '.head{display:flex;align-items:center;gap:12px;padding:14px 18px;border-bottom:1px solid rgba(255,255,255,.08);}',
+        '.eyebrow{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:#c9a86a;font-weight:600;}',
+        '.icon-close{width:30px;height:30px;margin-left:auto;flex:0 0 auto;border:0;border-radius:7px;background:transparent;color:#b8b2a8;font:400 24px/1 system-ui,sans-serif;cursor:pointer;padding:0 0 2px;}',
+        '.icon-close:hover{background:rgba(255,255,255,.07);color:#f2efe9;}',
+        '.content{flex:1;min-height:0;padding:22px 24px 18px;overflow-y:auto;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.18) transparent;}',
+        'h2{margin:0 0 12px;font-size:23px;line-height:1.25;font-weight:600;}',
+        '.lead{margin:0 0 18px;font-size:14px;line-height:1.55;color:#b8b2a8;}',
+        '.steps{margin:0;padding:0;list-style:none;counter-reset:step;display:flex;flex-direction:column;gap:14px;}',
+        '.steps li{position:relative;padding-left:38px;font-size:13px;line-height:1.55;color:#cfc9bf;}',
+        '.steps li::before{counter-increment:step;content:counter(step);position:absolute;left:0;top:1px;width:24px;height:24px;border:1px solid rgba(201,168,106,.45);border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:600;color:#c9a86a;}',
+        '.steps b{color:#f2efe9;font-weight:600;}',
+        'code{font:12px/1.4 ui-monospace,SFMono-Regular,Consolas,monospace;background:#0f0f11;border:1px solid rgba(255,255,255,.1);border-radius:4px;padding:1px 5px;color:#e6e1d8;white-space:nowrap;}',
+        '.link{border:0;background:none;color:#c9a86a;font:inherit;font-size:13px;cursor:pointer;padding:0;text-decoration:underline;}',
+        '.link:hover{color:#d4b57a;}',
+        '.server-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:18px;padding:10px 12px;border:1px solid rgba(255,255,255,.1);border-radius:8px;background:rgba(0,0,0,.14);}',
+        '.server-state{font-size:13px;line-height:1.45;color:#c7c2b8;}',
+        '.server-state.ok{color:#c9a86a;}',
+        '.server-state.bad{color:#e0b0a4;}',
+        '.server-row .link{margin-left:auto;white-space:nowrap;}',
+        '.note{margin:16px 0 0;font-size:12px;line-height:1.5;color:#8f8a81;}',
+        '.foot{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:14px 24px;border-top:1px solid rgba(255,255,255,.08);background:rgba(0,0,0,.12);}',
+        '.check{display:flex;align-items:center;gap:8px;font-size:13px;color:#b8b2a8;cursor:pointer;user-select:none;}',
+        '.check input{width:15px;height:15px;margin:0;accent-color:#c9a86a;cursor:pointer;}',
+        '.foot-actions{margin-left:auto;display:flex;align-items:center;gap:8px;flex-wrap:wrap;}',
+        '.btn{border:1px solid rgba(255,255,255,.14);background:transparent;color:#e6e1d8;border-radius:7px;padding:8px 12px;font:500 13px/1 system-ui,sans-serif;cursor:pointer;white-space:nowrap;}',
+        '.btn:hover{background:rgba(255,255,255,.06);}',
+        '.btn.primary{border-color:#c9a86a;background:#c9a86a;color:#141416;}',
+        '.btn.primary:hover{background:#d4b57a;}',
+        '@media (max-width:560px){.content{padding:18px 16px 14px;}.foot{padding:12px 16px;}.foot-actions{width:100%;}.btn{flex:1;text-align:center;}}',
+        '@media (prefers-reduced-motion:reduce){*{transition:none!important;}}'
+    ].join('');
+
+    var INTRO_HTML = [
+        '<style>' + INTRO_CSS + '</style>',
+        '<div class="backdrop" data-intro-action="close"></div>',
+        '<section class="card" role="dialog" aria-modal="true" aria-label="Как установить letter-aligner" tabindex="-1" data-role="card">',
+        '  <header class="head">',
+        '    <span class="eyebrow">Нейро-SL</span>',
+        '    <button type="button" class="icon-close" data-intro-action="close" aria-label="Закрыть">×</button>',
+        '  </header>',
+        '  <div class="content">',
+        '    <h2>Для нейронного SL нужен letter-aligner</h2>',
+        '    <p class="lead">Это локальный сервер, который расставляет время каждой буквы. Он работает на вашем компьютере: аудио и текст не уходят в интернет.</p>',
+        '    <ol class="steps">',
+        '      <li><b>Скачайте letter-aligner</b> с GitHub и распакуйте в любую папку. <button type="button" class="link" data-intro-action="github">Открыть GitHub</button></li>',
+        '      <li><b>Запустите <code>install.cmd</code></b>. Он поставит uv, Python 3.12, PyTorch и зависимости. Первый раз это занимает несколько минут.</li>',
+        '      <li><b>Запустите <code>start-server.cmd</code></b> и не закрывайте окно сервера. Можно свернуть.</li>',
+        '      <li><b>Проверьте сервер:</b> <code data-role="intro-url">http://127.0.0.1:8765/api/status</code>. В ответе должно быть <code>"model_exists": true</code>.</li>',
+        '      <li><b>Включите «Авто-SL: размечать новые треки автоматически»</b> в настройках аддона: «Нейро-SL (letter-aligner)».</li>',
+        '    </ol>',
+        '    <div class="server-row"><span class="server-state" data-role="intro-status">Проверяю сервер…</span><button type="button" class="link" data-intro-action="check">Проверить</button></div>',
+        '    <p class="note">Подробный гайд: <button type="button" class="link" data-intro-action="guide">инструкция по нейро-SL</button>. Аддон и сервер устанавливаются отдельно.</p>',
+        '  </div>',
+        '  <footer class="foot">',
+        '    <label class="check"><input type="checkbox" data-role="intro-never"> <span>Больше не показывать</span></label>',
+        '    <div class="foot-actions">',
+        '      <button type="button" class="btn" data-intro-action="close">Закрыть</button>',
+        '      <button type="button" class="btn primary" data-intro-action="github">Скачать letter-aligner</button>',
+        '    </div>',
+        '  </footer>',
+        '</section>'
+    ].join('\n');
+
+    function ensureIntro() {
+        if (intro && intro.host && intro.host.isConnected) return intro;
+        var host = document.createElement('div');
+        host.id = 'pcl-letter-align-intro';
+        host.hidden = true;
+        var shadow;
+        try {
+            shadow = host.attachShadow({ mode: 'open' });
+        } catch (e) {
+            shadow = host;
+        }
+        shadow.innerHTML = INTRO_HTML;
+        var els = {};
+        shadow.querySelectorAll('[data-role]').forEach(function (el) {
+            els[el.getAttribute('data-role')] = el;
+        });
+        var parent = document.fullscreenElement || document.body || document.documentElement;
+        parent.appendChild(host);
+        intro = { host: host, shadow: shadow, els: els };
+
+        shadow.addEventListener('click', function (event) {
+            var target = event.target;
+            if (!(target instanceof Element)) return;
+            var actionEl = target.closest('[data-intro-action]');
+            if (!actionEl) return;
+            var action = actionEl.getAttribute('data-intro-action');
+            if (action === 'close') closeLetterAlignIntro();
+            else if (action === 'github') openExternalUrl('https://github.com/Ap4kG/letter-aligner');
+            else if (action === 'guide') openExternalUrl('https://github.com/Ap4kG/pulsesync-custom-lyrics/blob/main/docs/auto-sl-quickstart.md');
+            else if (action === 'check') checkIntroServer();
+        });
+
+        shadow.addEventListener('keydown', function (event) {
+            if (event.key === 'Escape') {
+                event.preventDefault();
+                event.stopPropagation();
+                closeLetterAlignIntro();
+            }
+        });
+
+        return intro;
+    }
+
+    function openExternalUrl(url) {
+        try {
+            window.open(url, '_blank', 'noopener');
+        } catch (e) {
+            warn('не удалось открыть ссылку', e);
+        }
+    }
+
+    function probeNeuralServer(timeout) {
+        var ctl = new AbortController();
+        var timer = setTimeout(function () { try { ctl.abort(); } catch (e) {} }, timeout || 3000);
+        return fetch(neuralServerBase() + '/api/status', { signal: ctl.signal, cache: 'no-store' })
+            .then(function (response) {
+                if (!response.ok) throw new Error('HTTP ' + response.status);
+                return response.json();
+            })
+            .then(function (data) {
+                if (data && data.model_exists === false) return { state: 'no-model', data: data };
+                return { state: 'ready', data: data };
+            })
+            .catch(function (error) { return { state: 'offline', error: error }; })
+            .finally(function () { clearTimeout(timer); });
+    }
+
+    function renderIntroStatus(state) {
+        var statusEl = intro && intro.els ? intro.els['intro-status'] : null;
+        if (!statusEl) return;
+        if (state === 'ready') {
+            statusEl.textContent = 'Сервер готов: модель загружена.';
+            statusEl.className = 'server-state ok';
+        } else if (state === 'no-model') {
+            statusEl.textContent = 'Сервер отвечает, но модель не установлена. Запустите install.cmd.';
+            statusEl.className = 'server-state bad';
+        } else {
+            statusEl.textContent = 'Сервер не отвечает. Установите letter-aligner и запустите start-server.cmd.';
+            statusEl.className = 'server-state bad';
+        }
+    }
+
+    function checkIntroServer() {
+        var seq = ++introCheckSeq;
+        var statusEl = intro && intro.els ? intro.els['intro-status'] : null;
+        if (statusEl) {
+            statusEl.textContent = 'Проверяю сервер…';
+            statusEl.className = 'server-state';
+        }
+        return probeNeuralServer(3000).then(function (res) {
+            if (seq === introCheckSeq) renderIntroStatus(res.state);
+            return res.state;
+        });
+    }
+
+    function openLetterAlignIntro(state) {
+        var it = ensureIntro();
+        if (!it) return;
+        if (it.els['intro-never']) it.els['intro-never'].checked = introDismissed();
+        if (it.els['intro-url']) it.els['intro-url'].textContent = neuralServerBase() + '/api/status';
+        it.host.hidden = false;
+        if (state) renderIntroStatus(state);
+        else checkIntroServer();
+        setTimeout(function () {
+            try { if (it.els.card) it.els.card.focus(); } catch (e) {}
+        }, 0);
+    }
+
+    function closeLetterAlignIntro() {
+        if (!intro || !intro.host) return;
+        var never = intro.els['intro-never'] ? intro.els['intro-never'].checked : false;
+        if (never !== introDismissed()) setIntroDismissed(never);
+        intro.host.hidden = true;
+    }
+
+    function maybeShowLetterAlignIntro() {
+        if (introDismissed()) return;
+        probeNeuralServer(3000).then(function (res) {
+            if (res.state === 'ready' || introDismissed()) return;
+            if (overlayOpen) {
+                introTimer = setTimeout(maybeShowLetterAlignIntro, 4000);
+                return;
+            }
+            openLetterAlignIntro(res.state);
+        });
+    }
+
+    function scheduleLetterAlignIntro() {
+        if (introDismissed()) return;
+        clearTimeout(introTimer);
+        introTimer = setTimeout(maybeShowLetterAlignIntro, 2500);
+    }
 
     function ensureOverlay() {
         if (overlay && overlay.host && overlay.host.isConnected) return overlay;
@@ -2279,6 +2498,7 @@
                 if (ownSettings.deepgramApiKey) addEmptyAction(emptyActions, 'recognize', 'Распознать через Deepgram', '');
                 else addEmptyAction(emptyActions, 'settings-help', 'Где взять ключ Deepgram', '');
                 addEmptyAction(emptyActions, 'diagnostics', 'Диагностика', 'ghost');
+                addEmptyAction(emptyActions, 'instruction', 'Инструкция', 'ghost');
             }
             setBadges([]);
             addAction('neural-sl', 'Сделать SL по аудио', 'primary');
@@ -2315,6 +2535,7 @@
         addAutoSlAction();
         addAction('delete', 'Удалить', 'danger');
         addAction('diagnostics', 'Диагностика', 'ghost');
+        addAction('instruction', 'Инструкция', 'ghost');
         addAction('close', 'Закрыть', 'ghost');
         updateAutoSlToggle();
         updateTimeLine();
@@ -5577,6 +5798,9 @@
             case 'diagnostics':
                 showDiagnostics();
                 break;
+            case 'instruction':
+                openLetterAlignIntro();
+                break;
             case 'copy-diagnostics':
                 copyText(diagnosticsText(), 'Диагностика скопирована.');
                 break;
@@ -5697,14 +5921,18 @@
         ensureNativeSlot();
         ensureFallbackButton();
         markNativeButton();
-        if (overlay && overlay.host && !overlay.host.isConnected) {
-            var parent = document.fullscreenElement || document.body || document.documentElement;
-            parent.appendChild(overlay.host);
-        }
+        var parent = document.fullscreenElement || document.body || document.documentElement;
+        if (overlay && overlay.host && !overlay.host.isConnected) parent.appendChild(overlay.host);
+        if (intro && intro.host && !intro.host.isConnected) parent.appendChild(intro.host);
+        scheduleLetterAlignIntro();
     }
 
     function destroy() {
         if (overlay && overlay.host && overlay.host.parentNode) overlay.host.parentNode.removeChild(overlay.host);
+        if (introTimer) clearTimeout(introTimer);
+        introTimer = 0;
+        if (intro && intro.host && intro.host.parentNode) intro.host.parentNode.removeChild(intro.host);
+        intro = null;
         var slot = document.getElementById(SLOT_SPAN_ID);
         if (slot && slot.parentNode) slot.parentNode.removeChild(slot);
         var fallback = document.querySelector('.pcl-fallback-btn, .pcl-floating-btn');
@@ -5752,6 +5980,7 @@
             open: openOverlay,
             close: function () { closeOverlay(true); },
             diagnostics: diagnosticsText,
+            instruction: openLetterAlignIntro,
             settings: function () { return readOwnSettings(); },
             seedSp: function (trackId) {
                 var entry = getEntry(trackId || currentTrackId);
@@ -5803,6 +6032,7 @@
         installSpClickSeeder();
         startEnsureLoop();
         waitForApi();
+        scheduleLetterAlignIntro();
 
         var footerWatch = new MutationObserver(function () {
             var now = Date.now();
