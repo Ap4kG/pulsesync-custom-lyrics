@@ -2466,6 +2466,7 @@
             els.lyrics.hidden = true;
             els.empty.hidden = false;
             renderEmpty('Ничего не играет', 'Включите трек в Яндекс Музыке и откройте «Свои тексты» снова.');
+            addAction('instruction', 'Инструкция', 'ghost');
             addAction('close', 'Закрыть', 'ghost');
             updateTimeLine();
             updateAutoSlToggle();
